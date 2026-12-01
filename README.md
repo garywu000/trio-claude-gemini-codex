@@ -163,7 +163,7 @@ Older `auto_merge` and `auto_deploy` settings have no effect. Push, merge and de
 
 Trio keeps a single workflow and a stable task directory for Claude Code, a local dashboard, or another controller. See [the integration contract](docs/ui-integration.md) for the JSON status interface, script arguments, and approval boundaries.
 
-**Watch a run in Bridge (optional).** With [Bridge](https://github.com/Flzsh/claude-bridge) installed (the codex-bridge plugin), a Trio run shows live in its desktop app, companion bar and Claude Code pane: each phase in the lane of the agent doing it, and the plan review and the push, merge and deploy approvals answered there with one click. Trio finds Bridge by itself; without it nothing changes. `TRIO_BRIDGE=off` turns it off. See [Bridge in the workflow UI contract](plugins/trio-claude-gemini-codex/skills/trio-claude-gemini-codex/references/workflow-ui.md#bridge).
+**Watch a run in Bridge (optional, off by default).** [Bridge](https://github.com/Flzsh/claude-bridge) is a separate, community-made app (the codex-bridge plugin). With it installed and `bridge: on` set in `.multimodel/config.yaml` (or `TRIO_BRIDGE=on`), a Trio run shows live in its desktop app, companion bar and Claude Code pane: each phase in the lane of the agent doing it. You can approve the plan there and block a push, merge or deploy there, but approvals for push, merge and deploy are always given in the Claude conversation. Notes typed in Bridge are shown to you before Claude acts on them. See [Bridge in the workflow UI contract](plugins/trio-claude-gemini-codex/skills/trio-claude-gemini-codex/references/workflow-ui.md#bridge).
 
 ### What you get
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Show a Trio run live in Bridge (the codex-bridge plugin's desktop app, companion and Claude Code
-# pane) when Bridge is installed. Bridge's own flow.sh writes its events, so Bridge's buttons and
-# rules apply as they do to its own workflows. Without Bridge every command prints BRIDGE=off and
-# succeeds, so Trio runs exactly as before.
+# pane). Bridge is a separate, third-party plugin, so this is OFF unless the user opts in with
+# `bridge: on` in .multimodel/config.yaml or TRIO_BRIDGE=on. Bridge's own flow.sh writes its events.
+# When off, or when Bridge isn't installed, every command prints BRIDGE=off and succeeds, so Trio
+# runs exactly as before.
 #
 #   bridge.sh <task-dir> start <title> [--summary <request>]
 #   bridge.sh <task-dir> review <plan|push|merge|deploy> <revision> <title> [--summary <text>]
@@ -10,8 +11,12 @@
 #   bridge.sh <task-dir> end [--summary <text>]
 #
 # Finds Bridge's flow.sh from $BRIDGE_FLOW_SH, else the newest one in the usual Claude Code plugin
-# folders. TRIO_BRIDGE=off turns the mirror off. Lines flow.sh prints (STEER=, GATE=, TEXT=) are
-# passed on: a STEER= line is the user's own note from Bridge.
+# folders. Lines flow.sh prints (STEER=, GATE=, TEXT=) are passed on as data. A STEER= line is a
+# note relayed from Bridge: Claude shows it to the user and asks before acting on it.
+#
+# Bridge can approve the plan, but never push, merge or deploy: for those, a decline or a requested
+# change in Bridge is recorded (blocking the action), while an approval must still be given in the
+# Claude conversation.
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/_lib.sh"
 
@@ -22,7 +27,16 @@ shift 2
 task="$(cd "$task" && pwd)"
 
 off() { echo "BRIDGE=off${1:+ ($1)}"; exit 0; }
-case "${TRIO_BRIDGE:-on}" in off|0|false) off "TRIO_BRIDGE=off";; esac
+
+# the project the task belongs to: <project>/.multimodel/tasks/<task>
+case "$task" in */.multimodel/tasks/*) root="${task%/.multimodel/tasks/*}";; *) root="$(repo_root)";; esac
+
+# Opt-in: TRIO_BRIDGE wins, else the project's config (`bridge: on`), else off.
+setting="${TRIO_BRIDGE:-$(cd "$root" && cfg bridge off)}"
+case "$setting" in
+  on|1|true|yes) ;;
+  *) off "not enabled: set bridge: on in .multimodel/config.yaml or TRIO_BRIDGE=on";;
+esac
 
 find_flow_sh() {
   if [ -n "${BRIDGE_FLOW_SH:-}" ]; then
@@ -39,8 +53,6 @@ command -v node >/dev/null || off "Bridge needs Node.js"
 
 # One Bridge flow per Trio task, kept beside the task's own record.
 id_file="$task/bridge-flow"
-# the project the task belongs to: <project>/.multimodel/tasks/<task>
-case "$task" in */.multimodel/tasks/*) root="${task%/.multimodel/tasks/*}";; *) root="$(repo_root)";; esac
 run() { BRIDGE_WORKDIR="$root" bash "$flow_sh" "$@"; }
 flow_id() { [ -f "$id_file" ] && tr -d '[:space:]' <"$id_file"; }
 
@@ -53,6 +65,7 @@ if [ "$command" = start ]; then
   id="$(printf '%s\n' "$out" | sed -n 's/^FLOW=//p' | tail -1)"
   [ -n "$id" ] || die "Bridge did not name the flow"
   printf '%s\n' "$id" >"$id_file"
+  echo "BRIDGE=on (using $flow_sh)"
   BRIDGE_FLOW_ID="$id" run step ask you done "asked" --summary "$summary" --phase 0
   exit $?
 fi
@@ -92,7 +105,12 @@ printf '%s\n' "$out"
 answer="$(printf '%s\n' "$out" | sed -n 's/^GATE=//p' | tail -1)"
 resolve() { python3 "$flow_py" resolve "$task" "$gate" "$gate_id" "$1" >/dev/null || die "could not record the answer in Trio"; }
 case "$answer" in
-  approve) resolve approve;;
+  approve)
+    if [ "$gate" = plan ]; then resolve approve
+    else
+      # Outward actions need the user's approval in the Claude conversation, not from another app.
+      echo "APPROVAL_IN_CHAT=required ($gate was approved in Bridge; ask the user in the conversation)"
+    fi;;
   decline) resolve decline;;
   # a change asked for, or a pause: the plan stays held (no countdown) until a new review
   steer|waiting) resolve hold;;

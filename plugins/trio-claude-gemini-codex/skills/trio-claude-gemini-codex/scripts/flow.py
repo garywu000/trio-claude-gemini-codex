@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import time
@@ -114,9 +115,11 @@ def apply_command(log, args, base):
 def bridge_step(task_dir, event):
     """Show a phase event as a step in Bridge through scripts/bridge.sh, when Bridge is installed.
 
-    Best effort: Trio's own record is already written, and a missing or failing Bridge never
+    Best effort: Trio's own record is already written, and a missing, slow or failing Bridge never
     changes this command's result. Bridge's lines go to stderr with a "bridge: " prefix; a
-    "bridge: STEER=<text>" line is the user's own note from Bridge.
+    "bridge: STEER=<text>" line is a note relayed from Bridge, which Claude shows to the user and
+    asks about before acting on. A pause in Bridge holds a step for at most TRIO_BRIDGE_STEP_TIMEOUT
+    seconds (default 90, under Claude Code's default 2-minute command limit).
     """
     phase, agent, status = event["phase"], event["agent"], event["status"]
     running, done = STEP_TITLES.get((phase, agent), (f"working on phase {phase}", f"finished phase {phase}"))
@@ -149,11 +152,28 @@ def bridge_step(task_dir, event):
         # a finished step is reported at once; a pause in Bridge holds the next step that starts
         env["BRIDGE_FLOW_SKIP_CHECK"] = "1"
     try:
-        result = subprocess.run(args, capture_output=True, text=True, env=env)
+        timeout = float(os.environ.get("TRIO_BRIDGE_STEP_TIMEOUT", "90"))
+    except ValueError:
+        timeout = 90.0
+    try:
+        # Own process group, so a timeout also stops anything Bridge started (e.g. node), which
+        # would otherwise keep the output pipes open and hang this call.
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                env=env, start_new_session=True)
     except OSError as exc:
         print(f"bridge: {exc}", file=sys.stderr)
         return
-    for line in (result.stdout + result.stderr).splitlines():
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        proc.communicate()
+        print(f"bridge: no answer from Bridge after {timeout:g}s (paused?); Trio carried on", file=sys.stderr)
+        return
+    for line in (out + err).splitlines():
         if line.strip() and not line.startswith("BRIDGE=off"):
             print(f"bridge: {line}", file=sys.stderr)
 
@@ -198,8 +218,11 @@ def main(argv=None):
     print(json.dumps(event))
     sys.stdout.flush()
     if args.command == "emit":
-        # after the lock is released: a pause in Bridge can hold this for a while
-        bridge_step(task_dir, event)
+        # after the lock is released: a pause in Bridge can hold this for a while (bounded)
+        try:
+            bridge_step(task_dir, event)
+        except Exception as exc:  # Bridge must never change Trio's own result
+            print(f"bridge: skipped ({type(exc).__name__}: {exc})", file=sys.stderr)
     return code
 
 

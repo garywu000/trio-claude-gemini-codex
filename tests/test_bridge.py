@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -17,7 +18,7 @@ printf '%s|FLOW=%s|WD=%s\n' "$*" "${BRIDGE_FLOW_ID-unset}" "${BRIDGE_WORKDIR-}" 
 case "$1" in
   start) echo "FLOW=f-test";;
   gate) echo "GATE=${FAKE_GATE:-approve}"; [ "${FAKE_GATE:-}" = steer ] && echo "TEXT=shorter please";;
-  step) [ -n "${FAKE_STEER:-}" ] && echo "STEER=$FAKE_STEER";;
+  step) [ -n "${FAKE_SLEEP:-}" ] && sleep "$FAKE_SLEEP"; [ -n "${FAKE_STEER:-}" ] && echo "STEER=$FAKE_STEER";;
 esac
 exit 0
 """
@@ -40,8 +41,8 @@ class BridgeTests(unittest.TestCase):
         (bin_dir / "node").write_text("#!/bin/sh\nexit 0\n")
         (bin_dir / "node").chmod(0o755)
         path = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
-        self.env = dict(os.environ, PATH=path, BRIDGE_FLOW_SH=str(fake), FAKE_LOG=str(self.log))
-        self.env.pop("TRIO_BRIDGE", None)
+        # Bridge is opt-in; most tests turn it on explicitly.
+        self.env = dict(os.environ, PATH=path, BRIDGE_FLOW_SH=str(fake), FAKE_LOG=str(self.log), TRIO_BRIDGE="on")
 
     def run_script(self, *args, env=None, expected=0):
         result = subprocess.run(args, cwd=self.project, env=env or self.env, capture_output=True, text=True)
@@ -67,6 +68,22 @@ class BridgeTests(unittest.TestCase):
         off = dict(self.env, TRIO_BRIDGE="off")
         self.assertIn("BRIDGE=off", self.bridge("start", "add search", env=off).stdout)
         self.assertEqual(self.calls(), [])
+
+    def test_bridge_is_off_unless_enabled(self):
+        default = dict(self.env)
+        default.pop("TRIO_BRIDGE")
+        self.assertIn("not enabled", self.bridge("start", "add search", env=default).stdout)
+        emitted = self.flow("emit", str(self.task), "2", "gemini", "running", env=default)
+        self.assertNotIn("bridge:", emitted.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_config_can_enable_bridge(self):
+        default = dict(self.env)
+        default.pop("TRIO_BRIDGE")
+        (self.project / ".multimodel" / "config.yaml").write_text("bridge: on   # opt in\n")
+        started = self.bridge("start", "add search", env=default)
+        self.assertIn("FLOW=f-test", started.stdout)
+        self.assertIn("BRIDGE=on (using", started.stdout)
 
     def test_start_and_phases_show_as_steps_in_their_lanes(self):
         started = self.bridge("start", "add search", "--summary", "search box on the home page")
@@ -122,6 +139,24 @@ class BridgeTests(unittest.TestCase):
         self.assertIn("TRIO=declined", declined.stdout)
         self.assertIn("--no-auto", self.calls()[-1])
         self.flow("check", str(self.task), "push", "push-1", expected=1)
+
+    def test_approving_push_merge_or_deploy_in_bridge_does_not_authorize_it(self):
+        self.bridge("start", "add search")
+        for gate in ("push", "merge", "deploy"):
+            self.flow("open", str(self.task), gate, f"{gate}-1")
+            answered = self.bridge("review", gate, f"{gate}-1", f"{gate} it", env=dict(self.env, FAKE_GATE="approve"))
+            self.assertIn("APPROVAL_IN_CHAT=required", answered.stdout)
+            self.assertIn("TRIO=waiting", answered.stdout)
+            self.flow("check", str(self.task), gate, f"{gate}-1", expected=1)
+
+    def test_a_slow_or_paused_bridge_cannot_hang_emit(self):
+        self.bridge("start", "add search")
+        env = dict(self.env, FAKE_SLEEP="30", TRIO_BRIDGE_STEP_TIMEOUT="1")
+        started = time.monotonic()
+        emitted = self.flow("emit", str(self.task), "5", "claude", "running", env=env)
+        self.assertLess(time.monotonic() - started, 15)
+        self.assertIn("no answer from Bridge", emitted.stderr)
+        self.assertEqual(json.loads(emitted.stdout)["agent"], "claude")
 
     def test_nobody_answering_leaves_the_plan_to_trios_own_deadline(self):
         self.bridge("start", "add search")

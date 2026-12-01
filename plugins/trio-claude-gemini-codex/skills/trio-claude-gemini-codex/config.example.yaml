@@ -18,6 +18,10 @@ base_branch: main
 # Review
 max_review_rounds: 2
 
+# Optional: show runs in Bridge, a separate third-party app (github.com/Flzsh/claude-bridge).
+# Off unless set to on. Bridge can approve the plan, never push, merge or deploy.
+bridge: off
+
 # Timeouts in seconds
 gemini_timeout: 900
 codex_timeout: 2400
