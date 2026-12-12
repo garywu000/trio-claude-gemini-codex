@@ -5,7 +5,8 @@
 gemini_model: gemini-4-neon-high   # must be a Gemini model; list with: agy models
 codex_model:            # empty = Codex default; list with: codex (then /model)
 codex_review_model:
-# Optional: none, minimal, low, medium, high, xhigh (model-dependent).
+# Optional reasoning effort. Model-dependent: e.g. low, medium, high, xhigh, and on newer models
+# max or ultra. Codex lists each model's levels in its /model picker.
 codex_reasoning_effort:
 codex_review_reasoning_effort:  # empty = inherit build effort, then CLI default
 

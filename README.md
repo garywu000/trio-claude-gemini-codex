@@ -152,7 +152,7 @@ The first run creates `.multimodel/config.yaml` in your project. Existing model 
 |---|---|---|
 | `gemini_model` | `gemini-4-neon-high` | Must be a Gemini model (`agy models` lists them). Antigravity also offers Claude models; using one would defeat the independent second opinion, so the scripts refuse. |
 | `codex_model`, `codex_review_model` | CLI default | Codex models for building and reviewing |
-| `codex_reasoning_effort`, `codex_review_reasoning_effort` | CLI default | Optional reasoning effort. Review inherits build effort when unset. |
+| `codex_reasoning_effort`, `codex_review_reasoning_effort` | CLI default | Optional reasoning effort (model-dependent, e.g. `high`, `xhigh`, `max`). Review inherits build effort when unset. |
 | `test_command` | — | e.g. `npm test` |
 | `deploy_command`, `live_url` | — | Leave empty to stop after merge |
 | `max_review_rounds` | `2` | Codex review rounds before open issues go to you |
