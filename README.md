@@ -152,7 +152,7 @@ The first run creates `.multimodel/config.yaml` in your project. Existing model 
 |---|---|---|
 | `gemini_model` | `gemini-4-neon-high` | Must be a Gemini model (`agy models` lists them). Antigravity also offers Claude models; using one would defeat the independent second opinion, so the scripts refuse. |
 | `codex_model`, `codex_review_model` | CLI default | Codex models for building and reviewing |
-| `codex_reasoning_effort`, `codex_review_reasoning_effort` | CLI default | Optional reasoning effort. Review inherits build effort when unset. |
+| `codex_reasoning_effort`, `codex_review_reasoning_effort` | CLI default | Optional reasoning effort (model-dependent, e.g. `high`, `xhigh`, `max`). Review inherits build effort when unset. |
 | `test_command` | — | e.g. `npm test` |
 | `deploy_command`, `live_url` | — | Leave empty to stop after merge |
 | `max_review_rounds` | `2` | Codex review rounds before open issues go to you |
@@ -199,6 +199,7 @@ The task folder is local by default, including the append-only progress log. Res
 | *"This client is no longer supported for Gemini Code Assist for individuals"* | You're using the old Gemini CLI. Install the Antigravity CLI (`agy`) as above. |
 | `doctor.sh` says agy isn't signed in | Run `agy` in a normal terminal (not inside another app's command box) and sign in in the browser window. |
 | `agy: command not found` after install | Open a new terminal, or add `~/.local/bin` to your PATH. The scripts also look there directly. |
+| *"The '<model>' model is not supported when using Codex with a ChatGPT account"* right after a new model is released | Your Codex CLI is too old to know the new model. Update it with `npm install -g @openai/codex@latest`, then set `codex_model` in `.multimodel/config.yaml` (an empty value uses Codex's own default, which may be pinned to an older model in `~/.codex/config.toml`). |
 | `npm install -g @openai/codex` seems stuck | It downloads a large binary (~240 MB) and can take a few minutes. Let it finish. |
 | A Gemini step fails with a quota error | Wait for your limit to reset (`/usage` inside `agy` shows it), or choose degraded mode for that step. |
 

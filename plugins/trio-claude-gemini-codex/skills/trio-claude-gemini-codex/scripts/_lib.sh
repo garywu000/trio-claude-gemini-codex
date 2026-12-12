@@ -4,7 +4,10 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 repo_root() { git rev-parse --show-toplevel 2>/dev/null || pwd; }
 cfg() { "$SKILL_DIR/scripts/cfg.sh" "$@"; }
 valid_timeout() { [[ "$1" =~ ^[1-9][0-9]{0,5}$ ]]; }
-valid_effort() { case "$1" in ""|none|minimal|low|medium|high|xhigh) return 0;; *) return 1;; esac; }
+# Reasoning effort names are model-dependent and new models add new ones (e.g. max, ultra), so
+# don't keep a fixed list: accept any short lowercase name and let Codex validate it for the model.
+# The pattern still rules out quotes, spaces and anything else that could break the -c TOML value.
+valid_effort() { [ -z "$1" ] || [[ "$1" =~ ^[a-z][a-z0-9_-]{0,31}$ ]]; }
 run_with_timeout() {
   local t="$1"; shift
   valid_timeout "$t" || { echo "ERROR: invalid timeout: $t" >&2; return 2; }
